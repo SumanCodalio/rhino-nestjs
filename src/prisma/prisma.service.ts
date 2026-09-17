@@ -96,8 +96,14 @@ export class PrismaService<TClient extends PrismaClientLike = PrismaClientLike>
   }
 
   $transaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
-    const tx = (this.client as any).$transaction;
+    const client = this.client as any;
+    const tx = client?.$transaction;
     if (!tx) throw new Error('PrismaService: configured client does not support $transaction');
-    return tx(fn);
+    // MUST be invoked on the client: a real PrismaClient's `$transaction` reads
+    // `this._engineConfig`, so calling the detached reference threw
+    // "Cannot read properties of undefined (reading '_engineConfig')" and made
+    // POST /nested a 500 against any real client. The in-memory test double is
+    // a plain closure, which is why this only showed up over HTTP.
+    return tx.call(client, fn);
   }
 }

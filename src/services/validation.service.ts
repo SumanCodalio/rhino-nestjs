@@ -5,6 +5,7 @@ import { resolveUserRoleSlug } from '../utils/permission-matcher';
 import { PrismaService } from '../prisma/prisma.service';
 import { RhinoConfigService } from '../rhino.config';
 import { findOrganizationFkChain, FkChainStep } from '../utils/fk-chain-walker';
+import { formatZodErrors } from '../utils/zod-errors';
 
 export interface ValidationResult<T = Record<string, any>> {
   valid: boolean;
@@ -128,11 +129,26 @@ export class ValidationService {
     return false;
   }
 
-  validateForAction<T = Record<string, any>>(
+  /**
+   * The policy gate that runs before ANY validation path: strip the
+   * framework-managed organization fields when inside a tenant context, then
+   * reject fields the role's `permittedAttributesFor{Create,Update}` does not
+   * allow.
+   *
+   * Extracted so the request-class path in `GlobalController` / `NestedService`
+   * runs the exact same gate on the exact same raw input. `validateForAction`
+   * calls it first, so the legacy path is unchanged.
+   */
+  checkForbiddenFields(
     data: Record<string, any>,
     reg: ModelRegistration,
     ctx: ValidationContext,
-  ): ValidationResult<T> {
+  ): {
+    forbidden?: string[];
+    input: Record<string, any>;
+    permittedFields: string[];
+    allowAllFields: boolean;
+  } {
     const input = { ...data };
 
     // Strip framework-managed fields when inside a tenant context.
@@ -149,12 +165,26 @@ export class ValidationService {
     if (!allowAllFields) {
       const forbidden = Object.keys(input).filter((k) => !permittedFields.includes(k));
       if (forbidden.length > 0) {
-        return {
-          valid: false,
-          forbiddenFields: forbidden,
-          errors: { _forbidden: forbidden },
-        };
+        return { forbidden, input, permittedFields, allowAllFields };
       }
+    }
+
+    return { input, permittedFields, allowAllFields };
+  }
+
+  validateForAction<T = Record<string, any>>(
+    data: Record<string, any>,
+    reg: ModelRegistration,
+    ctx: ValidationContext,
+  ): ValidationResult<T> {
+    const { forbidden, input, permittedFields, allowAllFields } =
+      this.checkForbiddenFields(data, reg, ctx);
+    if (forbidden) {
+      return {
+        valid: false,
+        forbiddenFields: forbidden,
+        errors: { _forbidden: forbidden },
+      };
     }
 
     // Pick the right schema (store vs update, role-keyed vs direct).
@@ -210,13 +240,11 @@ export class ValidationService {
     return policy.permittedAttributesForUpdate(ctx.user, ctx.organization) ?? ['*'];
   }
 
+  /**
+   * Shared with the request-class path via `utils/zod-errors` so both produce
+   * byte-identical 422 bodies.
+   */
   private formatErrors(err: z.ZodError): Record<string, string[]> {
-    const out: Record<string, string[]> = {};
-    for (const issue of err.issues) {
-      const path = issue.path.join('.') || '_';
-      if (!out[path]) out[path] = [];
-      out[path].push(issue.message);
-    }
-    return out;
+    return formatZodErrors(err);
   }
 }

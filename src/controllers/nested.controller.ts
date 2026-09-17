@@ -44,6 +44,7 @@ export class NestedController {
     const results = await this.nested.execute(ops, {
       user: req.user,
       organization: req.organization,
+      routeGroup: req.__routeGroup ?? null,
     });
     return { data: results };
   }

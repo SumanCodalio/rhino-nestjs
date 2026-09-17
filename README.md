@@ -159,7 +159,7 @@ That's it. You now have a full REST API for posts:
 | 3 | **Authorization & Policies** | Convention-based permission checks (`{slug}.{action}`), wildcard support. |
 | 4 | **Role-Based Access Control** | Per-org roles via `user_roles` pivot table. |
 | 5 | **Attribute-Level Permissions** | Control which fields each role can read and write. A field a role cannot read is also refused as a `?filter[]` or a `?sort`, and skipped by `?search=`. |
-| 6 | **Validation** | Zod schemas with role-keyed rules. Store and update schemas are independent. |
+| 6 | **Validation** | Per-model, per-action **request classes** (`requests: { store, update }`) extending `ResourceRequest`, with `authorize` / `prepare` / `rules(ctx)` and access to the user, organization, route group and pre-update record. The parsed output is the write payload. Model-level Zod schemas (`validation` / `validationStore` / `validationUpdate`, role-keyed) still work and are deprecated. |
 | 7 | **Cross-Tenant FK Validation** | Organization-id is automatically stripped from user input; org always comes from middleware. |
 | 8 | **Filtering** | `?filter[field]=value` with comma-separated OR values. |
 | 9 | **Sorting** | `?sort=-createdAt,title` — ascending and descending, multiple fields. |

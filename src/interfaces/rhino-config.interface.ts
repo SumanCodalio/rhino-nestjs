@@ -4,6 +4,7 @@ import type { ZodSchema } from 'zod';
 import type { ResourcePolicy } from '../policies/resource-policy';
 import type { PrismaClientLike } from '../prisma/prisma.service';
 import type { RhinoNamedScope } from '../services/scope.service';
+import type { ResourceRequest } from '../requests/resource-request';
 
 /**
  * Callable behind an opt-in record-level computed attribute.
@@ -91,9 +92,42 @@ export interface ModelRegistration {
   /** Prisma model name (camelCase or PascalCase — matches the delegate on prisma client) */
   model: string;
   policy?: Type<ResourcePolicy>;
+  /**
+   * @deprecated Model-level validation schemas are superseded by request
+   * classes (`requests`). They keep working unchanged and are removed in 5.0.
+   * Base schema applied to both `store` and `update`.
+   */
   validation?: ZodSchema;
+  /**
+   * @deprecated Model-level validation schemas are superseded by request
+   * classes (`requests`). They keep working unchanged and are removed in 5.0.
+   * Store-action schema; may be role-keyed (`'*'` is the fallback key).
+   */
   validationStore?: ZodSchema | Record<string, ZodSchema>;
+  /**
+   * @deprecated Model-level validation schemas are superseded by request
+   * classes (`requests`). They keep working unchanged and are removed in 5.0.
+   * Update-action schema; may be role-keyed (`'*'` is the fallback key).
+   */
   validationUpdate?: ZodSchema | Record<string, ZodSchema>;
+  /**
+   * Per-action request classes — the shape/format contract for a single write
+   * action, with access to the user, organization, route group and (on update)
+   * the pre-update record.
+   *
+   * Resolution is per action and takes precedence over `validation*` for that
+   * action only: a model may register `store` and leave `update` on the legacy
+   * schema. Each value must be a class extending `ResourceRequest`; anything
+   * else is a boot error (a silently-ignored validation class is a security
+   * hole).
+   *
+   * The request class's parsed output is the write payload — a field with no
+   * rule is dropped, not persisted.
+   */
+  requests?: {
+    store?: Type<ResourceRequest>;
+    update?: Type<ResourceRequest>;
+  };
   allowedFilters?: string[];
   allowedSorts?: string[];
   defaultSort?: string;

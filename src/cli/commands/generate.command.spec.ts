@@ -97,6 +97,72 @@ describe('runGenerate', () => {
   });
 
   // -----------------------------------------------------------------------
+  // Request classes (4.10.0)
+  // -----------------------------------------------------------------------
+  it('generates both request stubs by default', async () => {
+    // 4) request, name = Task, then the action menu default ('both').
+    const rl = mockRl(['4', 'Task', '']);
+    await runGenerate({ rl, cwd: tmpDir });
+
+    const storePath = path.join(tmpDir, 'src', 'requests', 'task-store.request.ts');
+    const updatePath = path.join(tmpDir, 'src', 'requests', 'task-update.request.ts');
+    expect(fs.existsSync(storePath)).toBe(true);
+    expect(fs.existsSync(updatePath)).toBe(true);
+
+    const store = fs.readFileSync(storePath, 'utf8');
+    expect(store).toContain('export class TaskStoreRequest extends ResourceRequest');
+    expect(store).toContain("import { z } from 'zod';");
+    expect(store).toContain("from '@rhino-dev/rhino-nestjs'");
+    // The fail-closed write-payload rule must be impossible to miss.
+    expect(store).toContain('the parsed output IS the write payload');
+    expect(store).toContain('rules(ctx: ResourceRequestContext)');
+
+    const update = fs.readFileSync(updatePath, 'utf8');
+    expect(update).toContain('export class TaskUpdateRequest extends ResourceRequest');
+    // The update stub demonstrates a record-dependent rule.
+    expect(update).toContain('ctx.record');
+  });
+
+  it('generates only the store stub when asked for store', async () => {
+    const rl = mockRl(['4', 'Task', '1']);
+    await runGenerate({ rl, cwd: tmpDir });
+    expect(fs.existsSync(path.join(tmpDir, 'src', 'requests', 'task-store.request.ts'))).toBe(
+      true,
+    );
+    expect(fs.existsSync(path.join(tmpDir, 'src', 'requests', 'task-update.request.ts'))).toBe(
+      false,
+    );
+  });
+
+  it('generates only the update stub when asked for update', async () => {
+    const rl = mockRl(['4', 'Task', '2']);
+    await runGenerate({ rl, cwd: tmpDir });
+    expect(fs.existsSync(path.join(tmpDir, 'src', 'requests', 'task-store.request.ts'))).toBe(
+      false,
+    );
+    expect(fs.existsSync(path.join(tmpDir, 'src', 'requests', 'task-update.request.ts'))).toBe(
+      true,
+    );
+  });
+
+  it('kebab-cases a multi-word request file name', async () => {
+    const rl = mockRl(['4', 'BlogPost', '1']);
+    await runGenerate({ rl, cwd: tmpDir });
+    const filePath = path.join(tmpDir, 'src', 'requests', 'blog-post-store.request.ts');
+    expect(fs.existsSync(filePath)).toBe(true);
+    expect(fs.readFileSync(filePath, 'utf8')).toContain('class BlogPostStoreRequest');
+  });
+
+  it('does not overwrite an existing request stub', async () => {
+    const filePath = path.join(tmpDir, 'src', 'requests', 'task-store.request.ts');
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, '// mine');
+    const rl = mockRl(['4', 'Task', '1']);
+    await runGenerate({ rl, cwd: tmpDir });
+    expect(fs.readFileSync(filePath, 'utf8')).toBe('// mine');
+  });
+
+  // -----------------------------------------------------------------------
   // File already exists
   // -----------------------------------------------------------------------
   it('skips generation when file already exists', async () => {

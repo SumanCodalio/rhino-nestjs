@@ -6,6 +6,7 @@ import { QueryBuilderService } from '../../src/services/query-builder.service';
 import { ScopeService } from '../../src/services/scope.service';
 import { SerializerService } from '../../src/services/serializer.service';
 import { ValidationService } from '../../src/services/validation.service';
+import { RequestClassService } from '../../src/services/request-class.service';
 import { AuditService } from '../../src/services/audit.service';
 import { GlobalController } from '../../src/controllers/global.controller';
 import { NestedService } from '../../src/services/nested.service';
@@ -28,13 +29,14 @@ export function buildEnv(cfg: RhinoConfig, initialData: Record<string, any[]> = 
   const serializer = new SerializerService(config);
   const validator = new ValidationService(prisma, config);
   const audit = new AuditService(prisma);
-  const nested = new NestedService(prisma, config, validator);
+  const requests = new RequestClassService();
+  const nested = new NestedService(prisma, config, validator, requests);
   const invitation = new InvitationService(prisma, config);
   const auth = new AuthService(prisma, config);
   const hooks = new AuthHooksService(config);
   const membership = new MembershipService(config);
 
-  const global = new GlobalController(config, resources, serializer, validator, audit);
+  const global = new GlobalController(config, resources, serializer, validator, audit, requests);
   const nestedCtrl = new NestedController(nested, config);
   const invitationCtrl = new InvitationController(invitation, config, membership);
   const authCtrl = new AuthController(auth, invitation, prisma, config, hooks);
@@ -50,6 +52,7 @@ export function buildEnv(cfg: RhinoConfig, initialData: Record<string, any[]> = 
     auth,
     invitation,
     nested,
+    requests,
     hooks,
     membership,
     controllers: { global, nested: nestedCtrl, invitation: invitationCtrl, auth: authCtrl },

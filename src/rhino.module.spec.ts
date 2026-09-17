@@ -38,6 +38,26 @@ describe('RhinoModule', () => {
     expect(ctrl).toBeDefined();
   });
 
+  it('registers GlobalController LAST so its catch-all does not shadow /nested', () => {
+    // Nest registers routes in this array's order and Express matches the first
+    // registration, so GlobalController's `POST /:modelSlug` would otherwise
+    // swallow the literal `POST /nested` and answer UNKNOWN_RESOURCE. Found
+    // against the live rhino-examples server, invisible to the mock harness.
+    const dyn: any = RhinoModule.forRoot({ models: { posts: { model: 'post' } } });
+    const { GlobalController } = require('./controllers/global.controller');
+    const { NestedController } = require('./controllers/nested.controller');
+    const { AuthController } = require('./controllers/auth.controller');
+    const { InvitationController } = require('./controllers/invitation.controller');
+
+    const names = dyn.controllers.map((c: any) => c.name);
+    expect(names[names.length - 1]).toBe(GlobalController.name);
+    for (const literal of [AuthController, NestedController, InvitationController]) {
+      expect(dyn.controllers.indexOf(literal)).toBeLessThan(
+        dyn.controllers.indexOf(GlobalController),
+      );
+    }
+  });
+
   it('registerControllers:false skips controller registration', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [

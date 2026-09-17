@@ -26,6 +26,7 @@ import { ResourceScopeService } from './services/resource-scope.service';
 import { QueryBuilderService } from './services/query-builder.service';
 import { SerializerService } from './services/serializer.service';
 import { ValidationService } from './services/validation.service';
+import { RequestClassService } from './services/request-class.service';
 import { OrganizationService } from './services/organization.service';
 import { AuditService } from './services/audit.service';
 import { NestedService } from './services/nested.service';
@@ -232,7 +233,13 @@ export class RhinoModule implements NestModule {
       module: RhinoModule,
       imports: args.imports,
       controllers: opts.registerControllers !== false
-        ? [GlobalController, AuthController, InvitationController, NestedController]
+        ? // GlobalController owns the catch-all `/:modelSlug` routes, so it MUST
+          // be registered last: Nest registers routes in this array's order and
+          // Express matches the first registration, so listing it first made
+          // `POST /:modelSlug` shadow the literal `POST /nested` (and any other
+          // single-segment literal route), which answered with
+          // `UNKNOWN_RESOURCE: nested` instead of running the operations.
+          [AuthController, InvitationController, NestedController, GlobalController]
         : [],
       providers: [
         ...args.configProviders,
@@ -270,6 +277,7 @@ export class RhinoModule implements NestModule {
       QueryBuilderService,
       SerializerService,
       ValidationService,
+      RequestClassService,
       OrganizationService,
       AuditService,
       NestedService,
@@ -303,6 +311,7 @@ export class RhinoModule implements NestModule {
       QueryBuilderService,
       SerializerService,
       ValidationService,
+      RequestClassService,
       OrganizationService,
       AuditService,
       NestedService,

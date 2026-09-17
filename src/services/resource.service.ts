@@ -309,6 +309,18 @@ export class ResourceService {
     delete payload.organizationId;
     delete payload.organization_id;
 
+    // Nothing to write. A request class legitimately produces an empty payload
+    // when every field the client sent was dropped by the fail-closed
+    // write-payload rule (a field with no rule is never persisted), and Prisma
+    // reports `count: 0` for an `updateMany` with empty `data` — which would
+    // surface as a 404 for a record that plainly exists. Resolve the row with
+    // the same org-scoped `where` and return it unchanged instead; a genuinely
+    // missing or cross-tenant row still resolves to null, so the 404 for those
+    // is unaffected.
+    if (Object.keys(payload).length === 0) {
+      return delegate.findFirst({ where });
+    }
+
     // Prisma "update" doesn't allow extra where props; use updateMany + findFirst for org scope
     if (orgScope) {
       const res = await delegate.updateMany({ where, data: payload });

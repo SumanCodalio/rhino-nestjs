@@ -74,7 +74,7 @@ This library provides the following features. When modifying or extending any of
 | 3 | **Authorization & Policies** | `resource-policy.guard.ts`, `policies/resource-policy.ts` |
 | 4 | **Role-Based Access Control** | `utils/permission-matcher.ts`, `resource-policy.guard.ts` |
 | 5 | **Attribute-Level Permissions** (the read gate also applies to `?filter[]`, `?sort` and `?search`) | `serializer.service.ts`, `validation.service.ts`, `resource-policy.ts`, `query-builder.service.ts` (`attributeQueryable`) |
-| 6 | **Validation** | `validation.service.ts` (Zod schemas, role-keyed) |
+| 6 | **Validation** (per-model, per-action **request classes** take precedence over the deprecated model-level Zod schemas, per action independently; pipeline is `prepare?` → `authorize` → `rules` → `safeParse`, run strictly AFTER the policy's forbidden-field gate on the RAW input; the parse output IS the write payload, so an undeclared field is dropped; `authorize: false` returns a 403 byte-identical to a policy denial) | `requests/resource-request.ts` (`ResourceRequest`, `ResourceRequestContext`), `services/request-class.service.ts` (`resolve` via ModuleRef → `new` fallback, `run` throws, `attempt` reports), `services/validation.service.ts` (`checkForbiddenFields` — the shared policy gate; `validateForAction` stays SYNCHRONOUS), `utils/zod-errors.ts` (shared 422 formatting), `rhino-config.interface.ts` (`ModelRegistration.requests`), `rhino.config.ts` (`normalizeConfig` boot validation), `controllers/global.controller.ts` (`resolveWritePayload`), `services/nested.service.ts` (per-operation, `NestedExecContext.routeGroup`) |
 | 7 | **Cross-Tenant FK Validation** | `validation.service.ts` (strips `organizationId` from input) |
 | 8 | **Filtering** (403 when the policy hides the attribute) | `query-builder.service.ts` (`buildWhere`) |
 | 9 | **Sorting** (403 when the policy hides the attribute; `defaultSort` exempt) | `query-builder.service.ts` (`buildOrderBy`) |
@@ -95,7 +95,7 @@ This library provides the following features. When modifying or extending any of
 | 23 | **UUID Primary Keys** | `resource.service.ts` (`castId`), `prisma-uuid.extension.ts` |
 | 24 | **Middleware Support** | `ModelRegistration.middleware` / `actionMiddleware` |
 | 25 | **Action Exclusion** | `global.controller.ts` (`assertActionAllowed`) |
-| 26 | **Generator CLI** | `cli/commands/install.command.ts` |
+| 26 | **Generator CLI** (interactive menu: `model \| policy \| scope \| request`) | `cli/commands/install.command.ts`, `cli/commands/generate.command.ts` |
 | 27 | **Postman Export** | `exporters/postman-exporter.ts` |
 | 28 | **Blueprint System** | `blueprint/blueprint-parser.ts`, `blueprint/generators/` |
 | 29 | **Group Membership** (opt-in via `auth.enforceGroupMembership`) | `services/membership.service.ts`, `guards/group-membership.guard.ts`, `utils/permission-matcher.ts` |
@@ -231,6 +231,32 @@ When modifying any code that touches data:
 ### 7. Zod Validation Design
 
 The library uses Zod, not class-validator. Key rules:
+
+**Request classes are the current path.** `ModelRegistration.requests = { store, update }`
+takes a class extending `ResourceRequest` per action. It receives a
+`ResourceRequestContext` (`user`, `organization`, `routeGroup`, `action`,
+`record`, `input`) and exposes `authorize(ctx)`, optional `prepare(input, ctx)`
+and `rules(ctx)` — all of which may be async. Notes that matter when editing
+this code:
+
+- `RequestClassService.run` / `.attempt` are **async**;
+  `ValidationService.validateForAction` must stay **synchronous** (it runs
+  inside the nested `$transaction` callback). Do not merge the two paths.
+- The policy's forbidden-field gate (`ValidationService.checkForbiddenFields`)
+  runs FIRST, on the RAW client input, so `prepare()` can never launder a
+  denied field. `validateForAction` calls the same method, so the legacy path
+  is bit-identical.
+- Rhino does NOT `schema.pick()` a request-class schema against
+  `permittedAttributesFor{Create,Update}`, and does NOT relax it for partial
+  updates. The class declares `.optional()` itself.
+- `authorize` returning false renders `RhinoException.forbidden('This action is
+  unauthorized.')` — hard-coded, so a denial is indistinguishable from a policy
+  denial and cannot leak a reason.
+- A request class with constructor dependencies must be registered as a
+  provider; the `new Cls()` fallback would leave them undefined (a warning is
+  logged).
+
+Legacy (deprecated, still supported, removed in 5.0):
 
 - `ModelRegistration.validation` — base schema applied to both store and update.
 - `ModelRegistration.validationStore` / `validationUpdate` — override per action.

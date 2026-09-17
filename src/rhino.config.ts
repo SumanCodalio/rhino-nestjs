@@ -387,6 +387,25 @@ export function normalizeConfig(config: RhinoConfig): RhinoConfig {
     validateRouteKey(reg.routeKey, `Model '${slug}'`);
   }
 
+  // Fail fast on a request class that is not a class. An explicitly
+  // registered request class that is silently ignored would mean "no
+  // validation at all" for that action, so this is a boot error rather than a
+  // runtime fallback (same reasoning as the routeKey check above).
+  for (const [slug, reg] of Object.entries(normalized.models)) {
+    if (!reg.requests) continue;
+    for (const action of ['store', 'update'] as const) {
+      const value = (reg.requests as Record<string, unknown>)[action];
+      if (value === undefined || value === null) continue;
+      if (typeof value !== 'function') {
+        throw new Error(
+          `Model '${slug}': requests.${action} must be a class extending ResourceRequest; got ${JSON.stringify(
+            value,
+          )}.`,
+        );
+      }
+    }
+  }
+
   // Fail fast on a model whose defaultScope is not an own key of its
   // namedScopes — a misconfigured default must never silently fall through to
   // an unscoped listing.

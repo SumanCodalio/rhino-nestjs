@@ -29,6 +29,12 @@ export * from './interfaces/rhino-config.interface';
 // Policies
 export { ResourcePolicy } from './policies/resource-policy';
 
+// Request classes
+export {
+  ResourceRequest,
+  type ResourceRequestContext,
+} from './requests/resource-request';
+
 // Guards
 export { JwtAuthGuard } from './guards/jwt-auth.guard';
 export { ResourcePolicyGuard } from './guards/resource-policy.guard';
@@ -66,6 +72,10 @@ export {
 export { QueryBuilderService } from './services/query-builder.service';
 export { SerializerService, BASE_HIDDEN_COLUMNS } from './services/serializer.service';
 export { ValidationService } from './services/validation.service';
+export {
+  RequestClassService,
+  type RequestClassOutcome,
+} from './services/request-class.service';
 export { AuditService } from './services/audit.service';
 export { AuthService } from './services/auth.service';
 export { InvitationService } from './services/invitation.service';
@@ -111,6 +121,7 @@ export {
   userHasPermission,
 } from './utils/permission-matcher';
 export { formatPrice, type CurrencyCode } from './utils/format';
+export { formatZodErrors } from './utils/zod-errors';
 export {
   compileDomain,
   matchDomain,

@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Optional,
   Param,
   Post,
   Put,
@@ -15,6 +16,7 @@ import { RhinoConfigService } from '../rhino.config';
 import { ResourceService } from '../services/resource.service';
 import { SerializerService } from '../services/serializer.service';
 import { ValidationService } from '../services/validation.service';
+import { RequestClassService } from '../services/request-class.service';
 import { AuditService } from '../services/audit.service';
 import { ResponseInterceptor, paginated } from '../interceptors/response.interceptor';
 import { ResourcePolicy } from '../policies/resource-policy';
@@ -54,6 +56,9 @@ export class GlobalController {
     private readonly serializer: SerializerService,
     private readonly validator: ValidationService,
     private readonly audit: AuditService,
+    // Optional so the controller can still be constructed by hand in
+    // lightweight unit tests; a model with no `requests` never needs it.
+    @Optional() private readonly requests?: RequestClassService,
   ) {}
 
   private assertActionAllowed(modelSlug: string, action: string) {
@@ -397,6 +402,57 @@ export class GlobalController {
     });
   }
 
+  /**
+   * Turn the raw request body into the payload that gets persisted.
+   *
+   * The policy's forbidden-field gate runs FIRST and on the RAW client input,
+   * so `prepare()` can never launder a denied field past the policy. Then, if
+   * the model registers a request class for this action, that class owns the
+   * whole shape contract and its parsed output IS the payload (fields with no
+   * rule are dropped). Otherwise the 4.x model-level path runs untouched.
+   */
+  private async resolveWritePayload(
+    body: Record<string, any>,
+    reg: ModelRegistration,
+    req: ReqWithCtx,
+    action: 'store' | 'update',
+    record: any | null,
+  ): Promise<Record<string, any>> {
+    const ctx = { action, user: req.user, organization: req.organization } as const;
+    const pre = this.validator.checkForbiddenFields(body, reg, ctx);
+    if (pre.forbidden) {
+      throw RhinoException.forbiddenFields(pre.forbidden);
+    }
+
+    if (reg.requests?.[action] && !this.requests) {
+      // Fail closed: a registered request class that cannot be run must never
+      // silently degrade to the legacy (or passthrough) path.
+      throw new Error(
+        'Rhino: RequestClassService is not available; register RhinoModule so request classes can run.',
+      );
+    }
+    const requestClass = this.requests?.resolve(reg, action);
+    if (requestClass) {
+      return this.requests!.run(requestClass, {
+        user: req.user,
+        organization: req.organization,
+        routeGroup: req.__routeGroup ?? null,
+        action,
+        record,
+        input: pre.input,
+      });
+    }
+
+    const validation = this.validator.validateForAction(body, reg, ctx);
+    if (!validation.valid) {
+      if (validation.forbiddenFields) {
+        throw RhinoException.forbiddenFields(validation.forbiddenFields);
+      }
+      throw RhinoException.validationFailed(validation.errors ?? {});
+    }
+    return validation.data!;
+  }
+
   @Post(':modelSlug')
   async store(
     @Param('modelSlug') modelSlug: string,
@@ -404,22 +460,12 @@ export class GlobalController {
     @Req() req: ReqWithCtx,
   ) {
     const reg = this.assertActionAllowed(modelSlug, 'store');
-    const validation = this.validator.validateForAction(body, reg, {
-      action: 'store',
-      user: req.user,
-      organization: req.organization,
-    });
-    if (!validation.valid) {
-      if (validation.forbiddenFields) {
-        throw RhinoException.forbiddenFields(validation.forbiddenFields);
-      }
-      throw RhinoException.validationFailed(validation.errors ?? {});
-    }
-    const fkCheck = await this.validator.verifyTenantFks(validation.data!, reg, req.organization);
+    const payload = await this.resolveWritePayload(body, reg, req, 'store', null);
+    const fkCheck = await this.validator.verifyTenantFks(payload, reg, req.organization);
     if (!fkCheck.valid) {
       throw RhinoException.crossTenant(fkCheck.errors ?? {});
     }
-    const record = await this.resources.create(modelSlug, validation.data!, {
+    const record = await this.resources.create(modelSlug, payload, {
       user: req.user,
       organization: req.organization,
     });
@@ -450,22 +496,12 @@ export class GlobalController {
     });
     if (!existing) throw RhinoException.notFound();
 
-    const validation = this.validator.validateForAction(body, reg, {
-      action: 'update',
-      user: req.user,
-      organization: req.organization,
-    });
-    if (!validation.valid) {
-      if (validation.forbiddenFields) {
-        throw RhinoException.forbiddenFields(validation.forbiddenFields);
-      }
-      throw RhinoException.validationFailed(validation.errors ?? {});
-    }
-    const fkCheck = await this.validator.verifyTenantFks(validation.data!, reg, req.organization);
+    const payload = await this.resolveWritePayload(body, reg, req, 'update', existing);
+    const fkCheck = await this.validator.verifyTenantFks(payload, reg, req.organization);
     if (!fkCheck.valid) {
       throw RhinoException.crossTenant(fkCheck.errors ?? {});
     }
-    const record = await this.resources.update(modelSlug, id, validation.data!, {
+    const record = await this.resources.update(modelSlug, id, payload, {
       user: req.user,
       organization: req.organization,
     });
