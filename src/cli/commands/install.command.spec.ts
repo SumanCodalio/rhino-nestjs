@@ -43,6 +43,8 @@ describe('runInstall', () => {
     const content = fs.readFileSync(stubPath, 'utf8');
     expect(content).toContain('rhinoConfig');
     expect(content).toContain('enabled: false');
+    expect(content).toContain('jwtSecret: process.env.JWT_SECRET,');
+    expect(content).not.toContain('change-me');
   });
 
   it('skips setup stub when user answers no', async () => {

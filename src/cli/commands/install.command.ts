@@ -175,7 +175,7 @@ export const rhinoConfig = {
     organizationIdentifierColumn: '${orgIdentifierColumn}',
   },
   auth: {
-    jwtSecret: process.env.JWT_SECRET ?? 'change-me',
+    jwtSecret: process.env.JWT_SECRET,
     jwtExpiresIn: '7d',
     userModel: 'user',
     emailField: 'email',

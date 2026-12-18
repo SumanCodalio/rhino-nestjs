@@ -1,3 +1,4 @@
+import * as jwt from 'jsonwebtoken';
 import { AuthService } from './auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RhinoConfigService, normalizeConfig } from '../rhino.config';
@@ -27,6 +28,14 @@ describe('AuthService', () => {
   it('throws on invalid token', () => {
     const svc = setup({ findFirst: jest.fn() });
     expect(() => svc.verifyToken('invalid')).toThrow(RhinoException);
+  });
+
+  it('has no hardcoded secret: without auth.jwtSecret or JWT_SECRET it neither signs nor accepts tokens', () => {
+    delete process.env.JWT_SECRET; // restored by test/jest.setup.ts
+    const svc = setup({ findFirst: jest.fn() }, {});
+    expect(() => svc.signToken({ sub: 1, email: 'a@b.c' })).toThrow();
+    const forged = jwt.sign({ sub: 1, email: 'a@b.c' }, 'change-me-in-production');
+    expect(() => svc.verifyToken(forged)).toThrow(RhinoException);
   });
 
   it('login returns token, user, orgSlug', async () => {

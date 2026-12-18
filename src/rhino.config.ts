@@ -201,10 +201,7 @@ export class RhinoConfigService {
 
   authConfig() {
     return {
-      jwtSecret:
-        this.config.auth?.jwtSecret ??
-        process.env.JWT_SECRET ??
-        'change-me-in-production',
+      jwtSecret: this.config.auth?.jwtSecret ?? process.env.JWT_SECRET,
       jwtExpiresIn: this.config.auth?.jwtExpiresIn ?? '7d',
       userModel: this.config.auth?.userModel ?? 'user',
       emailField: this.config.auth?.emailField ?? 'email',
